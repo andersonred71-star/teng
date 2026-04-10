@@ -419,6 +419,31 @@ class TestGenerateDataTable:
 
 class TestGenerateMindMap:
     def test_generate_mind_map(self, runner, mock_auth):
+        import importlib
+
+        generate_module = importlib.import_module("notebooklm.cli.generate")
+
+        with patch_client_for_module("generate") as mock_client_cls:
+            mock_client = create_mock_client()
+            mock_client.artifacts.generate_mind_map = AsyncMock(
+                return_value={"mind_map": {"name": "Root", "children": []}, "note_id": "n1"}
+            )
+            mock_client_cls.return_value = mock_client
+
+            with (
+                patch.object(generate_module, "get_language", return_value="en"),
+                patch("notebooklm.cli.helpers.fetch_tokens", new_callable=AsyncMock) as mock_fetch,
+            ):
+                mock_fetch.return_value = ("csrf", "session")
+                result = runner.invoke(cli, ["generate", "mind-map", "-n", "nb_123"])
+
+            assert result.exit_code == 0
+            mock_client.artifacts.generate_mind_map.assert_awaited_once()
+            kwargs = mock_client.artifacts.generate_mind_map.await_args.kwargs
+            assert kwargs["language"] == "en"
+            assert kwargs["instructions"] is None
+
+    def test_generate_mind_map_with_language_and_instructions(self, runner, mock_auth):
         with patch_client_for_module("generate") as mock_client_cls:
             mock_client = create_mock_client()
             mock_client.artifacts.generate_mind_map = AsyncMock(
@@ -428,9 +453,25 @@ class TestGenerateMindMap:
 
             with patch("notebooklm.cli.helpers.fetch_tokens", new_callable=AsyncMock) as mock_fetch:
                 mock_fetch.return_value = ("csrf", "session")
-                result = runner.invoke(cli, ["generate", "mind-map", "-n", "nb_123"])
+                result = runner.invoke(
+                    cli,
+                    [
+                        "generate",
+                        "mind-map",
+                        "-n",
+                        "nb_123",
+                        "--language",
+                        "ja",
+                        "--instructions",
+                        "Focus on chronology",
+                    ],
+                )
 
             assert result.exit_code == 0
+            mock_client.artifacts.generate_mind_map.assert_awaited_once()
+            kwargs = mock_client.artifacts.generate_mind_map.await_args.kwargs
+            assert kwargs["language"] == "ja"
+            assert kwargs["instructions"] == "Focus on chronology"
 
 
 # =============================================================================

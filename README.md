@@ -195,8 +195,16 @@ async def main():
         await client.artifacts.download_quiz(nb.id, "quiz.json", output_format="json")
 
         # Generate mind map and export
-        result = await client.artifacts.generate_mind_map(nb.id)
-        await client.artifacts.download_mind_map(nb.id, "mindmap.json")
+        result = await client.artifacts.generate_mind_map(
+            nb.id,
+            language="ja",
+            instructions="Focus on chronology and causal links",
+        )
+        await client.artifacts.download_mind_map(
+            nb.id,
+            "mindmap.json",
+            artifact_id=result["note_id"],
+        )
 
 asyncio.run(main())
 ```
