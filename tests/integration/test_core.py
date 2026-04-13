@@ -467,7 +467,10 @@ class TestCrossDomainCookiePreservation:
 
             # Verify original cookies are still present (not wiped)
             # httpx.Cookies.get() returns None if cookie not found
-            assert http_client.cookies.get("REDIRECT_SENTINEL", domain=".google.com") == "survives_refresh"
+            assert (
+                http_client.cookies.get("REDIRECT_SENTINEL", domain=".google.com")
+                == "survives_refresh"
+            )
 
     @pytest.mark.asyncio
     async def test_update_auth_headers_merges_not_replaces(self, auth_tokens):
@@ -477,10 +480,15 @@ class TestCrossDomainCookiePreservation:
             http_client = core._http_client
 
             # Simulate a live cookie received from accounts.google.com redirect
-            http_client.cookies.set("__Secure-1PSIDRTS", "redirect_refreshed_value", domain=".google.com")
+            http_client.cookies.set(
+                "__Secure-1PSIDRTS", "redirect_refreshed_value", domain=".google.com"
+            )
 
             # Now update auth headers (simulating a token refresh)
             core.update_auth_headers()
 
             # The EXACT value should still be there (merged, not replaced)
-            assert http_client.cookies.get("__Secure-1PSIDRTS", domain=".google.com") == "redirect_refreshed_value"
+            assert (
+                http_client.cookies.get("__Secure-1PSIDRTS", domain=".google.com")
+                == "redirect_refreshed_value"
+            )
