@@ -458,9 +458,8 @@ class TestCrossDomainCookiePreservation:
             core = client._core
             http_client = core._http_client
 
-            # Set initial cookies in the jar
-            http_client.cookies.set("SID", "original_sid", domain=".google.com")
-            http_client.cookies.set("HSID", "original_hsid", domain=".google.com")
+            # Set initial sentinel cookie in the jar
+            http_client.cookies.set("REDIRECT_SENTINEL", "survives_refresh", domain=".google.com")
 
             # Simulate what happens during a redirect: update_auth_headers merges new cookies
             # without wiping existing ones (like refreshed SID from accounts.google.com)
@@ -468,8 +467,7 @@ class TestCrossDomainCookiePreservation:
 
             # Verify original cookies are still present (not wiped)
             # httpx.Cookies.get() returns None if cookie not found
-            assert http_client.cookies.get("SID", domain=".google.com") is not None
-            assert http_client.cookies.get("HSID", domain=".google.com") is not None
+            assert http_client.cookies.get("REDIRECT_SENTINEL", domain=".google.com") == "survives_refresh"
 
     @pytest.mark.asyncio
     async def test_update_auth_headers_merges_not_replaces(self, auth_tokens):
@@ -479,12 +477,10 @@ class TestCrossDomainCookiePreservation:
             http_client = core._http_client
 
             # Simulate a live cookie received from accounts.google.com redirect
-            http_client.cookies.set("SID", "refreshed_sid_from_redirect", domain=".google.com")
+            http_client.cookies.set("__Secure-1PSIDRTS", "redirect_refreshed_value", domain=".google.com")
 
             # Now update auth headers (simulating a token refresh)
             core.update_auth_headers()
 
-            # The "refreshed" cookie should still be there (merged, not replaced)
-            sid_cookie = http_client.cookies.get("SID", domain=".google.com")
-            # The value should be either the original or the refreshed one (merged)
-            assert sid_cookie is not None
+            # The EXACT value should still be there (merged, not replaced)
+            assert http_client.cookies.get("__Secure-1PSIDRTS", domain=".google.com") == "redirect_refreshed_value"
