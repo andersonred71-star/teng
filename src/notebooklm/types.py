@@ -175,6 +175,29 @@ _SOURCE_TYPE_COMPAT_MAP: dict[SourceType, str] = {
 }
 
 
+def _extract_source_url(metadata: list[Any] | None) -> str | None:
+    """Extract a source URL from NotebookLM source metadata.
+
+    NotebookLM stores URLs in different slots depending on source type, so we
+    check the known nested slots first and only accept values that look like
+    actual URLs before falling back to the legacy flat field.
+    """
+    if not isinstance(metadata, list):
+        return None
+
+    for index in (7, 5):
+        if len(metadata) <= index or not isinstance(metadata[index], list) or not metadata[index]:
+            continue
+        first = metadata[index][0]
+        if isinstance(first, str) and first.startswith("http"):
+            return first
+
+    if len(metadata) > 0 and isinstance(metadata[0], str) and metadata[0].startswith("http"):
+        return metadata[0]
+
+    return None
+
+
 def _safe_source_type(type_code: int | None) -> SourceType:
     """Convert internal type code to user-facing SourceType enum.
 
@@ -567,7 +590,7 @@ class Source:
         if not data or not isinstance(data, list):
             raise ValueError(f"Invalid source data: {data}")
 
-        # Try deeply nested format: [[[[id], title, metadata, ...]]]
+        # Try nested formats: [[[id], title, metadata, ...]] or [[[[id], ...]]]
         if isinstance(data[0], list) and len(data[0]) > 0:
             if isinstance(data[0][0], list) and len(data[0][0]) > 0:
                 # Check if deeply nested vs medium nested
@@ -577,16 +600,13 @@ class Source:
                     source_id = entry[0][0] if isinstance(entry[0], list) else entry[0]
                     title = entry[1] if len(entry) > 1 else None
                 else:
-                    # Medium nested: [[['id'], 'title', ...]]
+                    # Medium nested: [[[id], 'title', ...]]
                     entry = data[0]
                     source_id = entry[0][0] if isinstance(entry[0], list) else entry[0]
                     title = entry[1] if len(entry) > 1 else None
 
                     # Try to extract URL if present
-                    url = None
-                    if len(entry) > 2 and isinstance(entry[2], list):
-                        if len(entry[2]) > 7 and isinstance(entry[2][7], list):
-                            url = entry[2][7][0] if entry[2][7] else None
+                    url = _extract_source_url(entry[2] if len(entry) > 2 else None)
 
                     return cls(id=str(source_id), title=title, url=url, _type_code=None)
 
@@ -594,13 +614,7 @@ class Source:
                 url = None
                 type_code = None
                 if len(entry) > 2 and isinstance(entry[2], list):
-                    if len(entry[2]) > 7:
-                        url_list = entry[2][7]
-                        if isinstance(url_list, list) and len(url_list) > 0:
-                            url = url_list[0]
-                    if not url and len(entry[2]) > 0:
-                        if isinstance(entry[2][0], str) and entry[2][0].startswith("http"):
-                            url = entry[2][0]
+                    url = _extract_source_url(entry[2])
                     # Extract type code at entry[2][4] if available
                     if len(entry[2]) > 4 and isinstance(entry[2][4], int):
                         type_code = entry[2][4]
