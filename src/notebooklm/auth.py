@@ -646,7 +646,8 @@ async def fetch_tokens(cookies: dict[str, str]) -> tuple[str, str]:
     """Fetch CSRF token and session ID from NotebookLM homepage.
 
     Makes an authenticated request to NotebookLM and extracts the required
-    tokens from the page HTML.
+    tokens from the page HTML. Uses httpx.Cookies() jar to properly handle
+    cross-domain redirects (e.g., to accounts.google.com for token refresh).
 
     Args:
         cookies: Dict of Google auth cookies
@@ -659,12 +660,16 @@ async def fetch_tokens(cookies: dict[str, str]) -> tuple[str, str]:
         ValueError: If tokens cannot be extracted from response
     """
     logger.debug("Fetching CSRF and session tokens from NotebookLM")
-    cookie_header = "; ".join(f"{k}={v}" for k, v in cookies.items())
 
-    async with httpx.AsyncClient() as client:
+    # Build httpx.Cookies jar instead of raw header to properly handle
+    # cross-domain redirects (e.g., to accounts.google.com for refresh)
+    cookie_jar = httpx.Cookies()
+    for name, value in cookies.items():
+        cookie_jar.set(name, value, domain=".google.com")
+
+    async with httpx.AsyncClient(cookies=cookie_jar) as client:
         response = await client.get(
             "https://notebooklm.google.com/",
-            headers={"Cookie": cookie_header},
             follow_redirects=True,
             timeout=30.0,
         )
