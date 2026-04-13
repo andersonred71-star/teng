@@ -171,13 +171,20 @@ class ClientCore:
         to ensure the HTTP client uses the updated credentials.
         Uses httpx.Cookies jar to properly handle cross-domain redirects.
 
+        Note: This method MERGES new cookies into the existing jar rather
+        than replacing it, so that live cookies received from Google during
+        redirects (e.g., refreshed SID tokens) are preserved.
+
         Raises:
             RuntimeError: If client is not initialized.
         """
         if not self._http_client:
             raise RuntimeError("Client not initialized. Use 'async with' context.")
-        # Replace cookies jar with updated auth tokens
-        self._http_client.cookies = self._build_cookies_jar()
+
+        # Merge new cookies into existing jar to preserve any live cookies
+        # received during redirects (e.g., refreshed tokens from accounts.google.com)
+        for name, value in self.auth.cookies.items():
+            self._http_client.cookies.set(name, value, domain=".google.com")
 
     def _build_cookies_jar(self) -> httpx.Cookies:
         """Build an httpx.Cookies jar from auth tokens.
