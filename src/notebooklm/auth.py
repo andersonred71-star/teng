@@ -155,6 +155,7 @@ class AuthTokens:
     cookies: dict[str, str]
     csrf_token: str
     session_id: str
+    storage_path: Path | None = None
 
     @property
     def cookie_header(self) -> str:
@@ -201,7 +202,12 @@ class AuthTokens:
             path = get_storage_path(profile=profile)
         cookies = load_auth_from_storage(path)
         csrf_token, session_id = await fetch_tokens(cookies)
-        return cls(cookies=cookies, csrf_token=csrf_token, session_id=session_id)
+        return cls(
+            cookies=cookies,
+            csrf_token=csrf_token,
+            session_id=session_id,
+            storage_path=path,
+        )
 
 
 def _is_google_domain(domain: str) -> bool:
@@ -717,6 +723,79 @@ def build_httpx_cookies_from_storage(path: Path | None = None) -> "httpx.Cookies
         cookies.set(name, value, domain=domain)
 
     return cookies
+
+
+def save_cookies_to_storage(cookie_jar: httpx.Cookies, path: Path | None = None) -> None:
+    """Save an updated httpx.Cookies jar back to Playwright storage_state.json.
+
+    This ensures that when Google issues short-lived token refreshes (e.g.
+    during 302 redirects to accounts.google.com), those updated cookies are
+    serialized back to disk so the session remains valid across CLI invocations.
+
+    If auth was loaded from an environment variable (no file), this is a no-op.
+
+    Args:
+        cookie_jar: The httpx.Cookies object containing the latest cookies.
+        path: Path to storage_state.json. If None, falls back to default.
+    """
+    if (
+        not path
+        and "NOTEBOOKLM_AUTH_JSON" in os.environ
+        and os.environ["NOTEBOOKLM_AUTH_JSON"].strip()
+    ):
+        logger.debug("Skipping cookie sync: Auth loaded from NOTEBOOKLM_AUTH_JSON env var")
+        return
+
+    if not path:
+        from .paths import get_storage_path
+
+        path = get_storage_path()
+
+    if not path.exists():
+        logger.debug("Skipping cookie sync: Storage file not found at %s", path)
+        return
+
+    try:
+        storage_data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as e:
+        logger.warning("Failed to read storage state for cookie sync: %s", e)
+        return
+
+    if not isinstance(storage_data, dict) or "cookies" not in storage_data:
+        return
+
+    updated_count = 0
+    for stored_cookie in storage_data["cookies"]:
+        name = stored_cookie.get("name")
+        domain = stored_cookie.get("domain", "")
+
+        new_value = None
+        new_expires = None
+        for c in cookie_jar.jar:
+            if c.name == name and (c.domain == domain or c.domain == ".google.com"):
+                new_value = c.value
+                new_expires = c.expires
+                break
+
+        if new_value and stored_cookie.get("value") != new_value:
+            stored_cookie["value"] = new_value
+            if new_expires is not None:
+                stored_cookie["expires"] = new_expires
+            updated_count += 1
+
+    if updated_count > 0:
+        try:
+            temp_path = path.with_suffix(".json.tmp")
+            temp_path.write_text(json.dumps(storage_data, indent=2), encoding="utf-8")
+            temp_path.replace(path)
+            logger.debug("Successfully synced %d refreshed cookies to %s", updated_count, path)
+        except Exception as e:
+            logger.warning("Failed to write updated cookies to %s: %s", path, e)
+            if "temp_path" in locals() and hasattr(temp_path, "unlink"):
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
 
 async def fetch_tokens(cookies: dict[str, str]) -> tuple[str, str]:

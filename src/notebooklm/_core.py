@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .auth import AuthTokens
+from .auth import AuthTokens, save_cookies_to_storage
 from .rpc import (
     BATCHEXECUTE_URL,
     AuthError,
@@ -156,6 +156,8 @@ class ClientCore:
         Called automatically by NotebookLMClient.__aexit__.
         """
         if self._http_client:
+            # Sync any newly refreshed tokens back to disk so they survive CLI restarts
+            save_cookies_to_storage(self._http_client.cookies, self.auth.storage_path)
             await self._http_client.aclose()
             self._http_client = None
 
