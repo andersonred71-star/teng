@@ -879,6 +879,9 @@ async def fetch_tokens_with_domains(path: Path | None = None) -> tuple[str, str]
         )
         response.raise_for_status()
 
+        # Save any refreshed tokens issued during redirect flows to storage
+        save_cookies_to_storage(client.cookies, path)
+
     final_url = str(response.url)
 
     # Check if we were redirected to login

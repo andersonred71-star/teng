@@ -191,13 +191,18 @@ class ClientCore:
     def _build_cookies_jar(self) -> httpx.Cookies:
         """Build an httpx.Cookies jar from auth tokens.
 
-        Uses .google.com as the domain to ensure cookies are sent
-        across all Google subdomains including accounts.google.com
-        for cross-domain auth refresh redirects.
+        Uses the actual domains from storage_state.json if available, otherwise
+        falls back to .google.com for inline env vars.
 
         Returns:
             httpx.Cookies jar populated with auth cookies.
         """
+        # If we have a physical storage path, reconstruct the perfect jar with original domains
+        if getattr(self.auth, "storage_path", None) and self.auth.storage_path.exists():
+            from .auth import build_httpx_cookies_from_storage
+
+            return build_httpx_cookies_from_storage(self.auth.storage_path)
+
         cookies = httpx.Cookies()
         for name, value in self.auth.cookies.items():
             # Use .google.com domain to cover all subdomains including
